@@ -210,7 +210,8 @@ install_rust_uv() {
     source "${HOME}/.local/bin/env" 2>/dev/null || export PATH="${HOME}/.local/bin:$PATH"
     uv tool update-shell &>/dev/null || true
     # Install shodan CLI via uv
-    uv tool install shodan --force &>/dev/null || uv tool upgrade shodan &>/dev/null || true
+    # shodan imports pkg_resources, which setuptools>=81 removed
+    uv tool install shodan --with "setuptools<81" --force &>/dev/null || uv tool upgrade shodan &>/dev/null || true
 }
 
 # Non-fatal error trap: log and continue
@@ -598,6 +599,10 @@ function install_tools() {
         if [[ "$pipxtool" == "postleaksNg" ]]; then
              tool_args+=("--with" "jellyfish>=1.1.3")
         fi
+        # gqlspection's CLI imports click but does not declare it as a dependency
+        if [[ "$pipxtool" == "gqlspection" ]]; then
+             tool_args+=("--with" "click")
+        fi
 
         # Always force install/reinstall from the git URL
         # This handles both initial install and upgrades correctly
@@ -657,6 +662,16 @@ function install_tools() {
                 continue
             fi
         fi
+        # Detect corrupted checkouts (e.g. zero-byte refs/index after a crash or
+        # interrupted write) and force a fresh clone instead of failing on pull.
+        if [[ -d "${dir}/${repo}/.git" ]]; then
+            if ! git -C "${dir}/${repo}" rev-parse --verify -q HEAD &>/dev/null \
+                || ! git -C "${dir}/${repo}" status --porcelain &>/dev/null; then
+                msg_warn "[$repos_step/${#repos[@]}] $repo: corrupted git checkout, re-cloning"
+                rm -rf "${dir:?}/${repo:?}"
+            fi
+        fi
+
         # Clone the repository (check for .git to detect incomplete clones)
         if [[ ! -d "${dir}/${repo}/.git" ]]; then
             # Remove leftover directory from a previously failed clone attempt
@@ -671,7 +686,6 @@ function install_tools() {
                 double_check=true
                 continue
             fi
-            ((++repo_ok))
         fi
 
         # Navigate to the repository directory
@@ -713,10 +727,12 @@ function install_tools() {
         fi
 
         # Install requirements inside a virtual environment
+        local _repo_req_failed=false
         if ! install_repo_requirements "$repo"; then
             msg_err "[$repos_step/$total_repo] $repo: pip requirements failed"
             failed_repos+=("$repo")
             ((++repo_fail))
+            _repo_req_failed=true
             double_check=true
         fi
 
@@ -754,7 +770,9 @@ function install_tools() {
                 fi
                 ;;
             "trufflehog")
-                go install github.com/trufflesecurity/trufflehog/v3@latest &>/dev/null || msg_warn "[$repos_step/$total_repo] $repo: go install failed"
+                # Build from the local clone: `go install ...@latest` is rejected
+                # because trufflehog's go.mod contains replace directives.
+                go install . &>/dev/null || msg_warn "[$repos_step/$total_repo] $repo: go install failed"
                 ;;
             "gato")
                 if [[ ! -d "venv" ]]; then
@@ -789,6 +807,7 @@ function install_tools() {
             exit 1
         }
 
+        [[ $_repo_req_failed == false ]] && ((++repo_ok))
         msg_ok "[$repos_step/$total_repo] $repo ready"
     done
 
@@ -814,6 +833,8 @@ function install_tools() {
     local _total_fail=$(( go_fail + px_fail + repo_fail ))
     if [[ $_total_fail -gt 0 ]]; then
         printf "\n%bFailed items:%b\n" "$red" "$reset"
+        # Script-wide IFS is $'\n\t'; use spaces when joining the lists below.
+        local IFS=' '
         [[ ${#failed_tools[@]} -gt 0 ]] && printf "  Go:    %s\n" "${failed_tools[*]}"
         [[ ${#failed_pipx_tools[@]} -gt 0 ]] && printf "  uv:    %s\n" "${failed_pipx_tools[*]}"
         [[ ${#failed_repos[@]} -gt 0 ]] && printf "  Repos: %s\n" "${failed_repos[*]}"
@@ -1098,7 +1119,8 @@ function install_brew() {
     cargo install smugglex &>/dev/null
     uv tool update-shell &>/dev/null || true
     # Install shodan CLI via uv
-    uv tool install shodan --force &>/dev/null || uv tool upgrade shodan &>/dev/null || true
+    # shodan imports pkg_resources, which setuptools>=81 removed
+    uv tool install shodan --with "setuptools<81" --force &>/dev/null || uv tool upgrade shodan &>/dev/null || true
 }
 
 # Function to install required packages for RedHat-based systems
