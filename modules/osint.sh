@@ -560,6 +560,59 @@ function emails() {
             anew -q osint/passwords.txt <"${dir}/.tmp/passwords.txt"
         fi
 
+        # Optional leaker search, in addition to LeakSearch
+        if [[ ${EMAILS_LEAKER:-false} == true ]]; then
+            local leaker_stage="" leaker_rc=0 leaker_done=false
+            # The warnings below avoid the word "skipped": _print_msg turns it
+            # into a SKIP status for emails itself.
+            # A run interrupted while leaker was working leaves its staging directory.
+            rm -rf "${dir}/.tmp"/leaker.??????
+            if ! command -v leaker >/dev/null 2>&1; then
+                _print_msg WARN "leaker not found; skipping it (EMAILS_LEAKER=true)"
+                log_note "emails: leaker not found in PATH" "${FUNCNAME[0]}" "${LINENO}"
+            elif [[ ${PROXYCHAINS:-false} == true && -z "${HTTPS_PROXY:-${https_proxy:-}}" ]]; then
+                # leaker is a Go binary: proxychains cannot carry its traffic, and
+                # running it would send the target out directly.
+                _print_msg WARN "leaker not run: PROXYCHAINS cannot carry it; set HTTPS_PROXY to route it"
+                log_note "emails: leaker not run, PROXYCHAINS=true without HTTPS_PROXY" "${FUNCNAME[0]}" "${LINENO}"
+            elif ! leaker_stage=$(mktemp -d "${dir}/.tmp/leaker.XXXXXX"); then
+                _print_msg WARN "leaker not run: could not create its staging directory"
+                log_note "emails: could not create a staging directory for leaker" "${FUNCNAME[0]}" "${LINENO}"
+            else
+                # -q keeps per-source errors (a 429, say) out of the output that
+                # adaptive rate limiting reads. --no-write-db stops leaker from
+                # keeping a second copy of the credentials in its own cache.
+                local -a leaker_cmd=(leaker domain "$domain" -q --no-color -j --no-write-db -o "${leaker_stage}/out.jsonl")
+                [[ -n "${LEAKER_SOURCES:-}" ]] && leaker_cmd+=(-s "$LEAKER_SOURCES")
+                (
+                    # leaker reads a positional target that names an existing file as
+                    # a list of targets. In an empty directory it can only be the domain.
+                    cd "$leaker_stage" || exit 1
+                    run_command "${leaker_cmd[@]}" 2>>"$LOGFILE" >/dev/null
+                ) || leaker_rc=$?
+                if ((leaker_rc != 0)); then
+                    _print_msg WARN "leaker failed (exit ${leaker_rc}); nothing from it was saved"
+                    log_note "emails: leaker failed with exit code ${leaker_rc}" "${FUNCNAME[0]}" "${LINENO}"
+                else
+                    leaker_done=true
+                    # Staged, then published only after a clean exit: a failed or
+                    # interrupted run publishes none of its partial output.
+                    if [[ -s "${leaker_stage}/out.jsonl" ]]; then
+                        # Valid JSON lines only; a truncated last line is dropped.
+                        jq -cR 'fromjson?' "${leaker_stage}/out.jsonl" 2>>"$LOGFILE" | anew -q osint/leaker.jsonl || true
+                        # Plaintext credentials also go to passwords.txt, as identifier:password.
+                        jq -rR 'fromjson? | select((.password // "") != "") | "\(.email // .username // .phone // "-"):\(.password)" | gsub("[\r\n]+"; " ")' \
+                            "${leaker_stage}/out.jsonl" 2>>"$LOGFILE" | anew -q osint/passwords.txt || true
+                    fi
+                fi
+                rm -rf "$leaker_stage"
+            fi
+            if [[ $leaker_done != true ]]; then
+                end_func "Results are saved in $domain/osint/emails.txt and passwords.txt; leaker did not complete" "${FUNCNAME[0]}" WARN
+                return 0
+            fi
+        fi
+
         end_func "Results are saved in $domain/osint/emails.txt and passwords.txt" "${FUNCNAME[0]}"
     else
         if [[ $EMAILS == false ]] || [[ $OSINT == false ]]; then

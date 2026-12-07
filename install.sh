@@ -379,6 +379,7 @@ declare -A gotools=(
     ["brutus"]="github.com/praetorian-inc/brutus/cmd/brutus"
     ["julius"]="github.com/praetorian-inc/julius/cmd/julius"
     ["titus"]="github.com/praetorian-inc/titus/cmd/titus"
+    ["leaker"]="github.com/vflame6/leaker"
 )
 
 # Declare uv tool-managed Python tools and their GitHub paths
