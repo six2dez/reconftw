@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `EMAILS_LEAKER` in `emails()` (`modules/osint.sh`): optional [leaker](https://github.com/vflame6/leaker) credential leak search, run in addition to LeakSearch (off by default). Records go to `osint/leaker.jsonl` and plaintext credentials are added to `osint/passwords.txt` as `identifier:password`; `LEAKER_SOURCES` limits the sources. A missing or failing leaker never fails `emails` and never touches earlier output; the function then ends as `WARN`.
 - `swagger_check()` function in `modules/web.sh`: Swagger/OpenAPI definition discovery and authentication analysis using [sj](https://github.com/BishopFox/sj) (Swagger Jacker). Three phases: (1) active brute-force discovery of hidden swagger/openapi definitions via `sj brute` with interlace parallelization, (2) aggregation of swagger URLs from nuclei (`swagger-api`/`openapi` templates) and SwaggerSpy OSINT output (with scope filtering via `check_inscope`), (3) endpoint extraction (`sj endpoints`) and authentication testing (`sj automate`) to identify unauthenticated API endpoints. Config: `SJ_CHECK=true`, `SJ_BRUTE=true`, `SJ_AUTOMATE=true`, `SJ_TIMEOUT=30`, `SJ_MAX_TARGETS=200`. Output: `webs/swagger_urls.txt`, `vulns/swagger/endpoints_all.txt`, `vulns/swagger/automate/*.json`, `vulns/swagger/accessible_endpoints.txt`.
 
 ### Changed

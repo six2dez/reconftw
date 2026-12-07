@@ -96,6 +96,7 @@ reconFTW leverages a wide range of techniques, including passive and active subd
 - [📝 Changelog](#-changelog)
 - [🛠️ Development](#️-development)
 - [🕶️ DarkEye domain exposure](#️-darkeye-domain-exposure)
+- [🔑 leaker credential leak search](#-leaker-credential-leak-search)
 - [📜 License](#-license)
 - [⭐ Star History](#-star-history)
 
@@ -108,7 +109,7 @@ reconFTW is packed with features to make reconnaissance thorough and efficient. 
 ### OSINT
 
 - **Domain Information**: WHOIS lookup for domain registration details ([whois](https://github.com/rfc1036/whois)).
-- **Email and Password Leaks**: Searches for leaked emails and credentials ([emailfinder](https://github.com/Josue87/EmailFinder) and [LeakSearch](https://github.com/JoelGMSec/LeakSearch)).
+- **Email and Password Leaks**: Searches for leaked emails and credentials ([emailfinder](https://github.com/Josue87/EmailFinder) and [LeakSearch](https://github.com/JoelGMSec/LeakSearch), optionally also [leaker](https://github.com/vflame6/leaker)).
 - **DarkEye exposure metadata**: Optional domain lookup in [HaveIBeenRansom](https://haveibeenransom.com/) and [Breach House](https://breach.house/), using one [DarkEye](https://darkeye.io) module.
 - **Microsoft 365/Azure Mapping**: Identifies Microsoft 365 and Azure tenants ([msftrecon](https://github.com/Arcanum-Sec/msftrecon)).
 - **Metadata Extraction**: Extracts metadata from indexed office documents ([metagoofil](https://github.com/opsdisk/metagoofil)).
@@ -589,6 +590,8 @@ GITHUB_DORKS=true
 GITHUB_REPOS=true
 METADATA=true # Fetch metadata from indexed office documents
 EMAILS=true # Fetch emails from differents sites
+EMAILS_LEAKER=false # Also search leaked credentials with leaker (opt-in: sends the target to more third parties)
+LEAKER_SOURCES="" # Optional comma-separated leaker sources (-s); empty = every source with a key plus the keyless ones
 DOMAIN_INFO=true # whois info
 IP_INFO=true    # Reverse IP search, geolocation and whois
 API_LEAKS=true # Check for API leaks
@@ -1400,6 +1403,40 @@ produces an empty record list.
 These are module settings, not account quotas. `truncated=true` means a limit
 was reached or the API reported further results. Requests are not retried
 automatically. Dry runs send no requests.
+
+---
+
+## 🔑 leaker credential leak search
+
+`emails` searches leaked credentials with LeakSearch. Set `EMAILS_LEAKER=true`
+in your configuration to run [leaker](https://github.com/vflame6/leaker) as
+well. It is disabled by default because it sends the target domain to more
+third parties: ProxyNova and Hudson Rock, which need no API key, and every
+other source for which a key is set in leaker's own provider config
+(`leaker sources` prints where that file is and the key state of each source).
+Sources with a key spend API credits on every run. `LEAKER_SOURCES` restricts
+the search to a comma-separated list of sources, for example
+`LEAKER_SOURCES="hudsonrock"`; every source named there needs its key, or
+leaker refuses to run.
+
+`install.sh` installs leaker with the other Go tools. On an existing
+installation re-run it, or run `go install github.com/vflame6/leaker@latest`.
+
+Every record is appended to `osint/leaker.jsonl`, one JSON object per line with
+the source, the breach database when known, and fields such as `email`,
+`username`, `password` or `hash`. Plaintext credentials are also added to
+`osint/passwords.txt` as `identifier:password`, where the identifier is the
+email, else the username, else the phone number. LeakSearch queries ProxyNova
+too, so a credential found by both appears there twice, once in each tool's
+layout; set `LEAKER_SOURCES` to a list without `proxynova` to avoid that.
+reconFTW runs leaker with its own cache disabled (`--no-write-db`), so the
+credentials are stored in the output directory only.
+
+A missing or failing leaker never fails `emails`, publishes nothing and leaves
+LeakSearch's results and earlier output untouched; the function then ends as
+`WARN` and the log has the reason. Dry runs do not execute it. leaker is a Go
+binary, so `PROXYCHAINS` cannot carry its traffic: with `PROXYCHAINS=true` it is
+skipped unless `HTTPS_PROXY` is set, which leaker honours.
 
 ---
 
